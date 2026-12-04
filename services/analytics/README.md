@@ -11,23 +11,26 @@ http://localhost:8001/docs, then click **Authorize** and paste the token.
 
 | Endpoint | View | Filters |
 |---|---|---|
-| `/reports/summary` | several | none (headline numbers for a dashboard) |
-| `/reports/revenue-by-month` | `revenue_by_month` | `start`, `end` |
-| `/reports/top-products` | `order_line_facts` | `start`, `end`, `sort_by` (`revenue` \| `units`), `limit` ≤ 100 |
-| `/reports/order-lines` | `order_line_facts` | `start`, `end`, `status`, `item_id`, `customer_id`, paging |
-| `/reports/order-pipeline` | `order_cycle_times` | `start`, `end` |
-| `/reports/order-cycle-times` | `order_cycle_times` | `start`, `end`, `status`, paging |
-| `/reports/order-status-changes` | `order_status_changes` | `start`, `end`, `order_id`, paging |
-| `/reports/unpaid-invoices` | `unpaid_invoices` | `overdue_only`, `customer_id` |
-| `/reports/low-stock` | `low_stock` | `warehouse_id` |
-| `/reports/stock-levels` | `daily_stock_levels` | `start`, `end` (default last 30 days, max 366), `item_id`, `warehouse_id` |
-| `/reports/stock-movements` | `stock_movement_facts` | `start`, `end`, `item_id`, `warehouse_id`, `reason`, paging |
+| `/api/v1/reports/summary` | several | none (headline numbers for a dashboard) |
+| `/api/v1/reports/revenue-by-month` | `revenue_by_month` | `start`, `end` |
+| `/api/v1/reports/top-products` | `order_line_facts` | `start`, `end`, `sort_by` (`revenue` \| `units`), `limit` ≤ 100 |
+| `/api/v1/reports/order-lines` | `order_line_facts` | `start`, `end`, `status`, `item_id`, `customer_id`, paging |
+| `/api/v1/reports/order-pipeline` | `order_cycle_times` | `start`, `end` |
+| `/api/v1/reports/order-cycle-times` | `order_cycle_times` | `start`, `end`, `status`, paging |
+| `/api/v1/reports/order-status-changes` | `order_status_changes` | `start`, `end`, `order_id`, paging |
+| `/api/v1/reports/unpaid-invoices` | `unpaid_invoices` | `overdue_only`, `customer_id` |
+| `/api/v1/reports/low-stock` | `low_stock` | `warehouse_id` |
+| `/api/v1/reports/stock-levels` | `daily_stock_levels` | `start`, `end` (default last 30 days, max 366), `item_id`, `warehouse_id` |
+| `/api/v1/reports/stock-movements` | `stock_movement_facts` | `start`, `end`, `item_id`, `warehouse_id`, `reason`, paging |
 
 - **Dates** are `YYYY-MM-DD`, UTC, and inclusive. `start` after `end` returns 422.
 - **Paging** uses `limit` (default 100, max 1000) and `offset`. Lists come back newest first.
 - **Money** is a JSON string (`"79.92"`) so cents are never rounded. Convert it with
   `Number(...)` in a chart.
 - **Revenue** counts only orders with status `confirmed` or `invoiced`.
+- **Caching:** `revenue-by-month` and `top-products` are cached in Redis, so they can be up to
+  30 seconds old (`REPORT_CACHE_SECONDS`). If Redis is unavailable they come straight from the
+  database.
 - **`revenue-by-month`** returns zero rows for months without sales, so line charts have no gaps.
 
 ## Code layout
@@ -39,10 +42,12 @@ app/
   order_reports.py      pipeline, cycle times, status changes, unpaid invoices
   inventory_reports.py  low stock, daily stock levels, stock movements
   schemas.py            response models (they define the /docs output)
+  cache.py              optional Redis cache for the expensive reports
   deps.py               staff-only check, date range and paging parameters, query helpers
 tests/
   test_access.py        401/403/422 for every endpoint, no database needed
   test_reports.py       report values checked against db/local/seed.sql
+  test_cache.py         caching, and reports still working without Redis
 ```
 
 **To add a report:**
@@ -54,9 +59,7 @@ tests/
 Keep queries on `analytics.*` views only. This service's login can't read the base tables.
 Bind every value as a `:param`, and pass only the fixed strings written in code to `where(...)`.
 
-**Testing:** `docker compose exec analytics pytest`. `test_reports.py` expects the
-unmodified seed data. If you've added your own data, reset with
-`docker compose down -v && docker compose up -d --build`.
+**Testing:** `docker compose exec analytics pytest`. Each run uses a fresh temporary database.
 
 ## Tableau
 

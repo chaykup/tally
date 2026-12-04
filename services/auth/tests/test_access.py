@@ -5,7 +5,13 @@ import pytest
 from app.main import create_app
 from tally_common.testing import auth_header
 
-ADMIN_ROUTES = [("GET", "/api/v1/users"), ("POST", "/api/v1/users"), ("PATCH", "/api/v1/users/{user_id}/role")]
+ADMIN_ROUTES = [
+    ("GET", "/api/v1/users"),
+    ("POST", "/api/v1/users"),
+    ("GET", "/api/v1/users/{user_id}"),
+    ("DELETE", "/api/v1/users/{user_id}"),
+    ("PATCH", "/api/v1/users/{user_id}/role"),
+]
 PROTECTED_ROUTES = ADMIN_ROUTES + [("GET", "/api/v1/auth/me"), ("PATCH", "/api/v1/auth/password")]
 
 

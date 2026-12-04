@@ -1,0 +1,7 @@
+# Everything needed to run and test all four services without Docker. Install from the repo root.
+-r services/auth/requirements.txt
+-r services/inventory/requirements.txt
+-r services/transactions/requirements.txt
+-r services/analytics/requirements.txt
+-r requirements-dev.txt
+-e ./shared

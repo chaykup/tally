@@ -20,14 +20,16 @@ Only this service can read password hashes or change users. Other services can r
 | `PATCH /api/v1/auth/password` | Signed in | Verify the current password and set a new one |
 | `GET /api/v1/users` | Admin | List account IDs, emails and roles |
 | `POST /api/v1/users` | Admin | Create an account with an assigned role |
+| `GET /api/v1/users/{user_id}` | Admin | Read one account |
+| `DELETE /api/v1/users/{user_id}` | Admin | Delete an account that has no customers, orders or history |
 | `PATCH /api/v1/users/{user_id}/role` | Admin | Change an existing account's role |
 
 `GET /health` reports service availability. `/docs` documents the versioned API.
 Existing `/auth/*` and `/users*` URLs also work as compatibility aliases.
 
 User listing supports `limit` (default 100, range 1–1000) and `offset` (default 0,
-minimum 0), ordered by `user_id`. Invalid paging values return 422. Errors use FastAPI's
-JSON `detail` field; validation errors include the field location and reason.
+minimum 0), ordered by `user_id`. Invalid paging values return 422. Errors use the common
+format described in the main README.
 
 Try the endpoints at http://localhost:8001/docs. Log in, copy the `access_token`,
 then click **Authorize** and paste just the token.
@@ -120,22 +122,12 @@ tests/
 
 ## Testing
 
-Run from the repository root:
-
 ```sh
-docker compose build auth
-sh services/auth/run-tests.sh -q
+docker compose exec auth pytest
 ```
 
-The runner starts the database if necessary, creates a uniquely named temporary test
-database, loads the schema and sample data, and runs pytest with `TEST_DATABASE_URL`.
-It drops that temporary database when the run finishes, including on test failures.
-Each account test also rolls back its changes so tests can run in any order.
-
-Direct `pytest` runs require `TEST_DATABASE_URL` for database tests; without it, only
-the database-independent tests run. Point it at a separate, seeded database. The suite
-rejects a test URL that identifies the same database as `DATABASE_URL`. CI supplies a
-dedicated `tally_auth_test` database and the same setting.
+Each run creates a temporary database and drops it afterwards. Each account test also rolls
+back its changes, so tests can run in any order.
 
 ## Example requests
 

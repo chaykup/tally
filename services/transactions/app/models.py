@@ -3,13 +3,6 @@
 db/ddl.sql is the source of truth for the schema. These models only map onto it:
 never call Base.metadata.create_all(). Change ddl.sql first, then update the model.
 
-The Order / OrderLine models started on the feat/orders branch belong in this file (or
-an app/models/ package). When moving them over:
-  * add  __table_args__ = {"schema": "sales"}  (or a tuple ending in that dict)
-  * point foreign keys at schema-qualified names: "sales.customers.customer_id",
-    "accounts.users.user_id", "inventory.products.item_id", "inventory.stock.item_id", ...
-  * the order_status enum lives in the sales schema: PGEnum(..., schema="sales", create_type=False)
-
 Placing or cancelling an order changes inventory.stock.quantity. Call
 tally_common.audit.set_change_context(session, movement_reason="sale", order_id=..., user_id=...)
 in the same transaction first, or the database rejects the stock change.
@@ -41,7 +34,7 @@ from sqlalchemy.orm import (
     mapped_column,
     relationship,
 )
-from datetime import datetime
+from datetime import date, datetime
 
 
 class Base(DeclarativeBase):
@@ -50,10 +43,11 @@ class Base(DeclarativeBase):
 # External tables used by foreign keys.
 # These belong to other services, not Transactions.
 
-Table(
+users = Table(
     "users",
     Base.metadata,
     Column("user_id", Integer, primary_key=True),
+    Column("role", String),
     schema="accounts",
 )
 
@@ -108,6 +102,12 @@ class OrderStatus(str, Enum):
     confirmed = "confirmed"
     cancelled = "cancelled"
     invoiced = "invoiced"
+
+
+class InvoiceStatus(str, Enum):
+    unpaid = "unpaid"
+    paid = "paid"
+    void = "void"
 
 
 class Order(Base):
@@ -263,3 +263,20 @@ class OrderLine(Base):
         "Order",
         back_populates="lines",
     )
+
+
+class Invoice(Base):
+    __tablename__ = "invoices"
+    __table_args__ = {"schema": "sales"}
+
+    invoice_id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("sales.orders.order_id"))
+    invoice_number: Mapped[str] = mapped_column(String(32))
+    issue_date: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    due_date: Mapped[date]
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    status: Mapped[InvoiceStatus] = mapped_column(
+        PGEnum(InvoiceStatus, name="invoice_status", schema="sales", create_type=False),
+        server_default="unpaid",
+    )
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

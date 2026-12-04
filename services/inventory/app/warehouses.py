@@ -1,11 +1,11 @@
-
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import Warehouse
 from tally_common.db import get_session
+from tally_common.paging import Page, page
 from tally_common.security import CurrentUser, get_current_user, require_roles
 
 router = APIRouter(prefix="/warehouses", tags=["warehouses"])
@@ -17,77 +17,80 @@ class WarehouseCreate(BaseModel):
 
 
 class WarehouseUpdate(BaseModel):
-    warehouse_name: str | None = Field(default=None, min_length=1, max_length=50)
-    location_code: str | None = Field(default=None, min_length=1, max_length=50)
+    """Every field is optional, but none can be null."""
+
+    warehouse_name: str = Field(default=None, min_length=1, max_length=50)
+    location_code: str = Field(default=None, min_length=1, max_length=50)
 
 
-@router.get("")
+class WarehouseResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    warehouse_id: int
+    warehouse_name: str
+    location_code: str
+
+
+def find_warehouse(session: Session, warehouse_id: int) -> Warehouse:
+    warehouse = session.get(Warehouse, warehouse_id)
+    if warehouse is None:
+        raise HTTPException(status_code=404, detail="Warehouse not found")
+    return warehouse
+
+
+@router.get("", response_model=list[WarehouseResponse])
 def list_warehouses(
+    paging: Page = Depends(page),
     _user: CurrentUser = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
-    warehouses = session.scalars(
-        select(Warehouse).order_by(Warehouse.warehouse_id)
-    )
-
-    result = []
-
-    for w in warehouses:
-        result.append({
-            "warehouse_id": w.warehouse_id,
-            "warehouse_name": w.warehouse_name,
-            "location_code": w.location_code,
-        })
-
-    return result
+    return session.scalars(
+        select(Warehouse).order_by(Warehouse.warehouse_id).limit(paging.limit).offset(paging.offset)
+    ).all()
 
 
-@router.post("", status_code=201)
+@router.get("/{warehouse_id}", response_model=WarehouseResponse)
+def get_warehouse(
+    warehouse_id: int,
+    _user: CurrentUser = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    return find_warehouse(session, warehouse_id)
+
+
+# A duplicate location_code is rejected by the database and reported as 409.
+@router.post("", status_code=201, response_model=WarehouseResponse)
 def create_warehouse(
     data: WarehouseCreate,
     _user: CurrentUser = Depends(require_roles("admin")),
     session: Session = Depends(get_session),
 ):
-    warehouse = Warehouse(
-        warehouse_name=data.warehouse_name,
-        location_code=data.location_code,
-    )
-
+    warehouse = Warehouse(**data.model_dump())
     session.add(warehouse)
     session.commit()
-    session.refresh(warehouse)
-
-    return {
-        "warehouse_id": warehouse.warehouse_id,
-        "warehouse_name": warehouse.warehouse_name,
-        "location_code": warehouse.location_code,
-    }
+    return warehouse
 
 
-@router.patch("/{warehouse_id}")
+@router.patch("/{warehouse_id}", response_model=WarehouseResponse)
 def update_warehouse(
     warehouse_id: int,
     data: WarehouseUpdate,
     _user: CurrentUser = Depends(require_roles("admin")),
     session: Session = Depends(get_session),
 ):
-    warehouse = session.get(Warehouse, warehouse_id)
-
-    if not warehouse:
-        raise HTTPException(status_code=404, detail="Warehouse not found")
-
-    updates = data.model_dump(exclude_unset=True)
-
-    for field, value in updates.items():
-        if value is None:
-            raise HTTPException(status_code=422, detail=f"{field} cannot be null")
+    warehouse = find_warehouse(session, warehouse_id)
+    for field, value in data.model_dump(exclude_unset=True).items():
         setattr(warehouse, field, value)
-
     session.commit()
-    session.refresh(warehouse)
+    return warehouse
 
-    return {
-        "warehouse_id": warehouse.warehouse_id,
-        "warehouse_name": warehouse.warehouse_name,
-        "location_code": warehouse.location_code,
-    }
+
+@router.delete("/{warehouse_id}", status_code=204)
+def delete_warehouse(
+    warehouse_id: int,
+    _user: CurrentUser = Depends(require_roles("admin")),
+    session: Session = Depends(get_session),
+):
+    """Delete an unused warehouse. One that has ever held stock returns 409."""
+    session.delete(find_warehouse(session, warehouse_id))
+    session.commit()

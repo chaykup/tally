@@ -8,6 +8,7 @@ from fastapi import Depends, HTTPException, Query
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.cache import cached
 from tally_common.security import require_roles
 
 # Every report is for staff. Customers get 403 and anonymous callers 401.
@@ -24,6 +25,11 @@ def fetch_all(session: Session, sql: str, **params) -> list[dict]:
 
 def fetch_one(session: Session, sql: str, **params) -> dict:
     return dict(session.execute(text(sql), params).mappings().one())
+
+
+def fetch_all_cached(session: Session, sql: str, **params) -> list[dict]:
+    """fetch_all for expensive aggregates: results may be REPORT_CACHE_SECONDS old."""
+    return cached([sql, params], lambda: fetch_all(session, sql, **params))
 
 
 def where(*conditions: str | None) -> str:

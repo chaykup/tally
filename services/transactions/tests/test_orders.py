@@ -12,7 +12,7 @@ client = TestClient(app)
 @requires_db
 def test_admin_can_list_orders():
     response = client.get(
-        "/orders",
+        "/api/v1/orders",
         headers=auth_header("admin"),
     )
 
@@ -31,7 +31,7 @@ def test_admin_can_list_orders():
 @requires_db
 def test_admin_can_get_order():
     response = client.get(
-        "/orders/1",
+        "/api/v1/orders/1",
         headers=auth_header("admin"),
     )
 
@@ -46,7 +46,7 @@ def test_admin_can_get_order():
 @requires_db
 def test_nonexistent_order_returns_404():
     response = client.get(
-        "/orders/0",
+        "/api/v1/orders/0",
         headers=auth_header("admin"),
     )
 
@@ -57,7 +57,7 @@ def test_nonexistent_order_returns_404():
 
 
 def test_unauthenticated_request_returns_401():
-    response = client.get("/orders")
+    response = client.get("/api/v1/orders")
 
     assert response.status_code == 401
 
@@ -80,7 +80,7 @@ def test_create_order_deducts_inventory():
 
     # 2. Create an order through FastAPI.
     response = client.post(
-        "/orders",
+        "/api/v1/orders",
         headers=auth_header("admin"),
         json={
             "customer_id": 1,
@@ -146,7 +146,7 @@ def test_create_order_insufficient_stock():
 
     # 2. Attempt to create the order.
     response = client.post(
-        "/orders",
+        "/api/v1/orders",
         headers=auth_header("admin"),
         json={
             "customer_id": 1,
@@ -192,7 +192,7 @@ def test_create_order_insufficient_stock():
 @pytest.mark.parametrize("quantity", [0, -1])
 def test_create_order_invalid_quantity(quantity):
     response = client.post(
-        "/orders",
+        "/api/v1/orders",
         headers=auth_header("admin"),
         json={
             "customer_id": 1,
@@ -209,10 +209,10 @@ def test_create_order_invalid_quantity(quantity):
 
     assert response.status_code == 422
 
-    errors = response.json()["detail"]
+    errors = response.json()["errors"]
 
     assert any(
-        error["loc"] == ["body", "items", 0, "quantity"]
+        error["field"] == "body.items.0.quantity"
         for error in errors
     )
 
@@ -220,7 +220,7 @@ def test_create_order_invalid_quantity(quantity):
 @requires_db
 def test_customer_can_list_own_orders():
     response = client.get(
-        "/orders",
+        "/api/v1/orders",
         headers=auth_header("customer"),
     )
 
@@ -239,7 +239,7 @@ def test_customer_can_list_own_orders():
 @requires_db
 def test_customer_can_get_own_order():
     response = client.get(
-        "/orders/1",
+        "/api/v1/orders/1",
         headers=auth_header("customer"),
     )
 
@@ -250,7 +250,7 @@ def test_customer_can_get_own_order():
 @requires_db
 def test_sales_can_get_assigned_customer_order():
     response = client.get(
-        "/orders/1",
+        "/api/v1/orders/1",
         headers=auth_header("sales"),
     )
 
@@ -260,7 +260,7 @@ def test_sales_can_get_assigned_customer_order():
 
 def test_customer_cannot_confirm_order():
     response = client.patch(
-        "/orders/1/status",
+        "/api/v1/orders/1/status",
         headers=auth_header("customer"),
         json={"status": "confirmed"},
     )
@@ -270,7 +270,7 @@ def test_customer_cannot_confirm_order():
 
 def test_customer_cannot_cancel_order():
     response = client.post(
-        "/orders/1/cancel",
+        "/api/v1/orders/1/cancel",
         headers=auth_header("customer"),
     )
 
@@ -348,7 +348,7 @@ def test_customer_cannot_access_other_orders(
 
     # Admin should be able to access the order.
     admin_response = client.get(
-        f"/orders/{order_id}",
+        f"/api/v1/orders/{order_id}",
         headers=auth_header("admin"),
     )
 
@@ -356,7 +356,7 @@ def test_customer_cannot_access_other_orders(
 
     # Seeded customer user 3 does not own this account.
     response = client.get(
-        f"/orders/{order_id}",
+        f"/api/v1/orders/{order_id}",
         headers=auth_header("customer"),
     )
 
@@ -365,7 +365,7 @@ def test_customer_cannot_access_other_orders(
 
     # The order must also be excluded from their list.
     list_response = client.get(
-        "/orders",
+        "/api/v1/orders",
         headers=auth_header("customer"),
     )
 
@@ -378,7 +378,7 @@ def test_customer_cannot_access_other_orders(
 
     # The customer must not create orders for this account.
     create_response = client.post(
-        "/orders",
+        "/api/v1/orders",
         headers=auth_header("customer"),
         json={
             "customer_id": customer_id,

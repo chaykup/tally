@@ -1,15 +1,21 @@
-
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Product, Warehouse, Stock
+from app.models import Product, Stock, Warehouse
+from tally_common.audit import set_change_context
 from tally_common.db import get_session
 from tally_common.security import CurrentUser, get_current_user, require_roles
-from tally_common.audit import set_change_context
 
 router = APIRouter(prefix="/stock", tags=["stock"])
+
+
+class StockCreate(BaseModel):
+    item_id: int
+    warehouse_id: int
+    quantity: int = Field(default=0, ge=0)
+    reorder_threshold: int = Field(default=0, ge=0)
 
 
 class StockChange(BaseModel):
@@ -22,6 +28,7 @@ class StockAdjustment(BaseModel):
     item_id: int
     warehouse_id: int
     quantity: int = Field(ge=0)
+    reorder_threshold: int = Field(default=None, ge=0)
 
 
 class StockTransfer(BaseModel):
@@ -73,6 +80,30 @@ def view_stock(
     return result
 
 
+@router.post("", status_code=201)
+def create_stock(
+    data: StockCreate,
+    user: CurrentUser = Depends(require_roles("admin")),
+    session: Session = Depends(get_session),
+):
+    """Start stocking a product at a warehouse. It can be received and sold from then on."""
+    if not session.get(Product, data.item_id):
+        raise HTTPException(status_code=404, detail="Product not found")
+
+    if not session.get(Warehouse, data.warehouse_id):
+        raise HTTPException(status_code=404, detail="Warehouse not found")
+
+    if find_stock(session, data.item_id, data.warehouse_id):
+        raise HTTPException(status_code=409, detail="Product is already stocked at this warehouse")
+
+    set_change_context(session, movement_reason="initial", user_id=user.user_id)
+    stock = Stock(**data.model_dump())
+    session.add(stock)
+    session.commit()
+
+    return stock_result(stock)
+
+
 @router.post("/receive")
 def receive_stock(
     data: StockChange,
@@ -91,11 +122,11 @@ def receive_stock(
         raise HTTPException(status_code=404, detail="Stock record not found")
 
     set_change_context(
-    session,
-    movement_reason="receipt",
-    order_id=None,
-    user_id=user.user_id,
-)
+        session,
+        movement_reason="receipt",
+        order_id=None,
+        user_id=user.user_id,
+    )
 
     stock.quantity += data.quantity
 
@@ -124,6 +155,8 @@ def adjust_stock(
     )
 
     stock.quantity = data.quantity
+    if data.reorder_threshold is not None:
+        stock.reorder_threshold = data.reorder_threshold
 
     session.commit()
     session.refresh(stock)
@@ -139,7 +172,7 @@ def transfer_stock(
 ):
     if data.from_warehouse_id == data.to_warehouse_id:
         raise HTTPException(
-            status_code=400,
+            status_code=422,
             detail="Warehouses must be different"
         )
 
@@ -176,8 +209,8 @@ def transfer_stock(
 
     if source.quantity < data.quantity:
         raise HTTPException(
-            status_code=400,
-            detail="Not enough stock"
+            status_code=409,
+            detail="Insufficient stock"
         )
 
     set_change_context(

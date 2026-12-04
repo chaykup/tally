@@ -50,17 +50,11 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Load schema, dev logins and seed data
+      - name: Create service roles and logins
         run: |
-          for f in db/ddl.sql db/local/dev_logins.sql db/local/seed.sql; do
+          for f in db/ddl.sql db/local/dev_logins.sql; do
             psql -v ON_ERROR_STOP=1 -q -f "$f"
           done
-          if [ "${{ matrix.service }}" = "auth" ]; then
-            createdb tally_auth_test
-            for f in db/ddl.sql db/local/seed.sql; do
-              psql -d tally_auth_test -v ON_ERROR_STOP=1 -q -f "$f"
-            done
-          fi
 
       - name: Install
         run: |
@@ -71,6 +65,7 @@ jobs:
         working-directory: ${{ matrix.dir }}
         env:
           DATABASE_URL: postgresql://${{ matrix.login }}:tally@localhost:5432/tally
-          TEST_DATABASE_URL: postgresql://${{ matrix.login }}:tally@localhost:5432/tally_auth_test
+          # Each run creates its own database from db/ddl.sql and db/local/seed.sql.
+          TEST_ADMIN_DATABASE_URL: postgresql://tally:tally@localhost:5432/tally
           JWT_SECRET: ci-only-jwt-secret-for-tests-0123456789
         run: pytest -v

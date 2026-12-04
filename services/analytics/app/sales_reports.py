@@ -5,7 +5,18 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
-from app.deps import STAFF_ONLY, DateRange, OrderStatus, Page, date_range, fetch_all, fetch_one, page, where
+from app.deps import (
+    STAFF_ONLY,
+    DateRange,
+    OrderStatus,
+    Page,
+    date_range,
+    fetch_all,
+    fetch_all_cached,
+    fetch_one,
+    page,
+    where,
+)
 from app.schemas import MonthlyRevenue, OrderLineFact, ProductSales, Summary
 from tally_common.db import get_session
 
@@ -49,7 +60,7 @@ def revenue_by_month(dates: DateRange = Depends(date_range), session: Session = 
 
     Defaults to the first month with revenue through the current month.
     """
-    return fetch_all(
+    return fetch_all_cached(
         session,
         """
         WITH bounds AS (
@@ -94,7 +105,7 @@ def top_products(
         "order_day_utc >= :start" if dates.start else None,
         "order_day_utc <= :end" if dates.end else None,
     )
-    return fetch_all(
+    return fetch_all_cached(
         session,
         f"""
         SELECT item_id, sku, item_name,
