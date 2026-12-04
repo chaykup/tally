@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     jwt_secret: str
     jwt_algorithm: str = "HS256"
     access_token_minutes: int = 15
+    redis_url: str | None = None  # analytics only; without it, reports are not cached
+    report_cache_seconds: int = 30
 
     @property
     def sqlalchemy_url(self) -> str:

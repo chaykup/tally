@@ -1,12 +1,13 @@
 from fastapi import FastAPI
 
 from app.customers import router as customers_router
+from app.invoices import router as invoices_router
 from app.orders import router as orders_router
-app = FastAPI(title="Tally Transactions Service")
+from tally_common.app import build_app
 
-app.include_router(customers_router)
-app.include_router(orders_router)
 
-@app.get("/health")
-def health():
-    return {"status": "ok", "service": "transactions"}
+def create_app() -> FastAPI:
+    return build_app("transactions", [customers_router, orders_router, invoices_router])
+
+
+app = create_app()

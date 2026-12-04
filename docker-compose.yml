@@ -1,4 +1,4 @@
-# Local development stack: Postgres 17 (same as CI) plus all four services.
+# Local development stack: Postgres 17 (same as CI) plus all four services and Redis.
 #
 #   docker compose up -d --build        start everything (first start loads schema + seed data)
 #   docker compose up -d --build auth   start just the db and one service
@@ -10,6 +10,9 @@
 #
 # Code under services/<name>/ and shared/ is mounted into the containers and reloads on save.
 # Rebuild (--build) after changing a requirements.txt.
+
+# Lets pytest create and drop its own database. The services themselves never use it.
+x-test-admin: &test-admin postgresql://tally:tally@db:5432/tally
 
 x-service: &service
   depends_on:
@@ -39,6 +42,10 @@ services:
       timeout: 5s
       retries: 15
 
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--save", "", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
+
   auth:
     <<: *service
     build: { context: ., dockerfile: services/auth/Dockerfile }
@@ -46,8 +53,10 @@ services:
     environment:
       DATABASE_URL: postgresql://tally_auth:tally@db:5432/tally
       JWT_SECRET: ${JWT_SECRET:-local-dev-only-jwt-secret-not-for-production}
+      TEST_ADMIN_DATABASE_URL: *test-admin
     volumes:
       - ./shared:/shared
+      - ./db:/db:ro
       - ./services/auth:/app
 
   inventory:
@@ -57,8 +66,10 @@ services:
     environment:
       DATABASE_URL: postgresql://tally_inventory:tally@db:5432/tally
       JWT_SECRET: ${JWT_SECRET:-local-dev-only-jwt-secret-not-for-production}
+      TEST_ADMIN_DATABASE_URL: *test-admin
     volumes:
       - ./shared:/shared
+      - ./db:/db:ro
       - ./services/inventory:/app
 
   transactions:
@@ -68,8 +79,10 @@ services:
     environment:
       DATABASE_URL: postgresql://tally_transactions:tally@db:5432/tally
       JWT_SECRET: ${JWT_SECRET:-local-dev-only-jwt-secret-not-for-production}
+      TEST_ADMIN_DATABASE_URL: *test-admin
     volumes:
       - ./shared:/shared
+      - ./db:/db:ro
       - ./services/transactions:/app
 
   analytics:
@@ -78,9 +91,12 @@ services:
     ports: ["8004:8000"]
     environment:
       DATABASE_URL: postgresql://tally_analytics:tally@db:5432/tally
+      REDIS_URL: redis://redis:6379/0
       JWT_SECRET: ${JWT_SECRET:-local-dev-only-jwt-secret-not-for-production}
+      TEST_ADMIN_DATABASE_URL: *test-admin
     volumes:
       - ./shared:/shared
+      - ./db:/db:ro
       - ./services/analytics:/app
 
 volumes:

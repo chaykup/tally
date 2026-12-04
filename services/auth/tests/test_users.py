@@ -193,3 +193,18 @@ def test_existing_unversioned_clients_can_still_login_and_read_accounts(db_clien
     headers = {"Authorization": f"Bearer {response.json()['access_token']}"}
     assert db_client.get("/auth/me", headers=headers).status_code == 200
     assert db_client.get("/users", headers=headers).status_code == 200
+
+
+def test_admin_can_read_and_delete_an_account(db_client):
+    url = f"/api/v1/users/{register(db_client)['user_id']}"
+    headers = auth_header("admin")
+    assert db_client.get(url, headers=headers).json()["email"] == "registered@example.com"
+    assert db_client.delete(url, headers=headers).status_code == 204
+    assert db_client.get(url, headers=headers).status_code == 404
+    assert db_client.delete(url, headers=headers).status_code == 404
+
+
+def test_accounts_in_use_cannot_be_deleted(db_client):
+    headers = auth_header("admin")
+    assert db_client.delete("/api/v1/users/1", headers=headers).status_code == 409  # the caller
+    assert db_client.delete("/api/v1/users/2", headers=headers).status_code == 409  # has customers

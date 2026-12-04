@@ -1,7 +1,7 @@
 """Helpers for service tests.
 
-Tests marked with `requires_db` talk to the real local database (started by docker compose,
-loaded with db/ddl.sql and db/local/seed.sql). They are skipped when DATABASE_URL is unset.
+Tests marked with `requires_db` use the temporary database created by tally_common.pytest_plugin
+(db/ddl.sql plus db/local/seed.sql). They are skipped when there isn't one.
 """
 
 import os
@@ -11,7 +11,7 @@ import pytest
 from tally_common.security import create_access_token
 
 requires_db = pytest.mark.skipif(
-    not os.environ.get("DATABASE_URL"), reason="DATABASE_URL not set; start the stack with docker compose"
+    not os.environ.get("TEST_DATABASE_URL"), reason="no test database; set TEST_ADMIN_DATABASE_URL"
 )
 
 # Users created by db/local/seed.sql. Every seed user's password is "password".

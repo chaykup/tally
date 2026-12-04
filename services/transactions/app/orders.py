@@ -2,8 +2,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session, selectinload
 
+from app.deps import owned_by
 from app.models import Customer, Order, OrderLine, OrderStatus
-from app.order_schemas import OrderResponse, OrderCreate, OrderStatusUpdate
+from app.order_schemas import OrderCreate, OrderResponse, OrderStatusUpdate, OrderUpdate
 from tally_common.db import get_session
 from tally_common.security import CurrentUser, require_roles
 from tally_common.audit import set_change_context
@@ -14,23 +15,10 @@ router = APIRouter(prefix="/orders", tags=["orders"])
 def scoped_orders(user: CurrentUser):
     """Restrict orders according to the authenticated user's role."""
 
-    query = select(Order)
-
-    if user.role == "admin":
-        return query
-
-    query = query.join(
-        Customer,
-        Order.customer_id == Customer.customer_id,
-    )
-
-    if user.role == "sales":
-        return query.where(
-            Customer.sales_rep_id == user.user_id
-        )
-
-    return query.where(
-        Customer.user_id == user.user_id
+    return (
+        select(Order)
+        .join(Customer, Order.customer_id == Customer.customer_id)
+        .where(owned_by(user))
     )
 
 
@@ -214,6 +202,35 @@ def create_order(
 
     return session.scalar(query)
 
+
+@router.patch("/{order_id}", response_model=OrderResponse)
+def update_order(
+    order_id: int,
+    data: OrderUpdate,
+    user: CurrentUser = Depends(
+        require_roles("admin", "sales", "customer")
+    ),
+    session: Session = Depends(get_session),
+):
+    """Change the delivery address while the order is still pending."""
+    order = session.scalar(
+        scoped_orders(user)
+        .where(Order.order_id == order_id)
+        .with_for_update(of=Order)
+    )
+
+    if order is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    if order.status != OrderStatus.pending:
+        raise HTTPException(status_code=409, detail="Only pending orders can be changed")
+
+    order.delivery_address = data.delivery_address
+    session.commit()
+
+    return order
+
+
 @router.patch(
     "/{order_id}/status",
     response_model=OrderResponse,
@@ -275,6 +292,7 @@ def update_order_status(
     )
 
     return session.scalar(query)
+
 
 @router.post(
     "/{order_id}/cancel",
